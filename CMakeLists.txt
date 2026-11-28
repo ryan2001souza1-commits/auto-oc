@@ -83,6 +83,8 @@ add_library(autooc_core STATIC
     include/autooc/hardware/cpu.hpp
     include/autooc/hardware/gpu.hpp
     include/autooc/hardware/memory.hpp
+    include/autooc/hardware/motherboard.hpp
+    include/autooc/hardware/driver.hpp
     include/autooc/hardware/inventory.hpp
     include/autooc/hardware/detector.hpp
     src/hardware/describe.cpp
@@ -120,7 +122,7 @@ if(WIN32)
         src/platform/windows/monitoring_windows.cpp
     )
     # System libraries only (shipped with the Windows SDK).
-    target_link_libraries(autooc_core PUBLIC dxgi advapi32 powrprof)
+    target_link_libraries(autooc_core PUBLIC dxgi advapi32 powrprof setupapi)
 else()
     target_sources(autooc_core PRIVATE
         src/platform/stub/hardware_stub.cpp

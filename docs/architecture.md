@@ -43,10 +43,12 @@ AutoOC is a desktop application for hardware detection, monitoring, benchmarking
 - **Module registry**: Compile-time list of modules for introspection/logging.
 
 ### `hardware`
-- **Read-only identification** of CPU, GPU/iGPU, RAM.
-- **Pure classification helpers** (vendor strings → enums, PCI IDs → vendors, memory heuristics → discrete/integrated).
+- **Read-only identification** of CPU, GPU/iGPU, RAM, motherboard/BIOS, graphics drivers.
+- **Pure classification helpers** (vendor strings → enums, PCI IDs → vendors, memory heuristics → discrete/integrated/software/virtual).
+- **Identification states**: `identified`, `partially_identified`, `not_available`, `unsupported`, `error` for all components.
+- **Data sources tracked**: Every field reports its origin (`cpuid`, `registry`, `dxgi`, `smbios`, `setupapi`, `globalmemorystatusex`).
 - **Interface**: `IHardwareDetector` → `HardwareInventory`.
-- **Platform backend**: Windows (registry + DXGI + `GlobalMemoryStatusEx`), stub (reports `unsupported`).
+- **Platform backend**: Windows (registry + CPUID + DXGI + `GlobalMemoryStatusEx` + SMBIOS via `GetSystemFirmwareTable` + SetupAPI), stub (reports `unsupported`).
 
 ### `monitoring`
 - **Sensor model**: `SensorKind` (temperature, frequency, utilization, power).

@@ -8,6 +8,8 @@
 #include "autooc/hardware/cpu.hpp"
 #include "autooc/hardware/gpu.hpp"
 #include "autooc/hardware/memory.hpp"
+#include "autooc/hardware/motherboard.hpp"
+#include "autooc/hardware/driver.hpp"
 
 namespace autooc::hardware {
 
@@ -18,6 +20,8 @@ struct HardwareInventory {
     std::optional<CpuInfo> cpu{};
     std::vector<GpuInfo> gpus{};
     std::optional<MemoryInfo> memory{};
+    std::optional<MotherboardInfo> motherboard{};
+    std::vector<GraphicsDriverInfo> graphics_drivers{};
     /// Human readable explanations for anything that was not collected.
     std::vector<std::string> notes{};
 

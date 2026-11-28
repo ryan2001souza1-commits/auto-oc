@@ -2,7 +2,7 @@
 
 ## Scope
 
-This document tracks which hardware components and metrics AutoOC can **observe** (read-only) on each platform. Stage 0 is **detection + monitoring only** — no control, no overclock.
+This document tracks which hardware components and metrics AutoOC can **observe** (read-only) on each platform. Stage 1 is **detection + monitoring only** — no control, no overclock.
 
 ---
 
@@ -10,22 +10,27 @@ This document tracks which hardware components and metrics AutoOC can **observe*
 
 | Component | Detection | Temperature | Frequency | Utilization | Power |
 |-----------|-----------|-------------|-----------|-------------|-------|
-| **CPU**   | ✅ Registry + `GetNativeSystemInfo` | ❌ `unsupported` | ✅ `CallNtPowerInformation` (mean across logical CPUs) | ❌ `unsupported` | ❌ `unsupported` |
-| **dGPU**  | ✅ DXGI `EnumAdapters1` | ❌ `unsupported` | ❌ `unsupported` | ❌ `unsupported` | ❌ `unsupported` |
-| **iGPU**  | ✅ DXGI (classified via memory heuristic) | ❌ `unsupported` | ❌ `unsupported` | ❌ `unsupported` | ❌ `unsupported` |
-| **RAM**   | ✅ `GlobalMemoryStatusEx` | — | — | — | — |
+| **CPU**   | ✅ Registry + `GetNativeSystemInfo` + CPUID | ❌ `unsupported` | ✅ `CallNtPowerInformation` (mean across logical CPUs) | ❌ `unsupported` | ❌ `unsupported` |
+| **dGPU**  | ✅ DXGI `EnumAdapters1` + SetupAPI | ❌ `unsupported` | ❌ `unsupported` | ❌ `unsupported` | ❌ `unsupported` |
+| **iGPU**  | ✅ DXGI (classified via flags + memory heuristic) | ❌ `unsupported` | ❌ `unsupported` | ❌ `unsupported` | ❌ `unsupported` |
+| **RAM**   | ✅ `GlobalMemoryStatusEx` + SMBIOS | — | — | — | — |
+| **Motherboard/BIOS** | ✅ SMBIOS (`GetSystemFirmwareTable`) | — | — | — | — |
+| **Graphics Drivers** | ✅ SetupAPI | — | — | — | — |
 
 **Legend**: ✅ = implemented and tested; ❌ = explicitly `unsupported` with explanatory note (fail-safe).
 
 ### CPU Detection Details
-- **Source**: `HKLM\HARDWARE\DESCRIPTION\System\CentralProcessor\0`
-- **Fields**: `VendorIdentifier` (e.g. `GenuineIntel`), `ProcessorNameString` (brand), `Identifier` (family/model/stepping).
-- **Architecture**: `GetNativeSystemInfo` → `PROCESSOR_ARCHITECTURE_*`.
-- **Logical cores**: `GetActiveProcessorCount(ALL_PROCESSOR_GROUPS)` fallback to `dwNumberOfProcessors`.
+- **Sources**: 
+  - Registry: `HKLM\HARDWARE\DESCRIPTION\System\CentralProcessor\0` (`VendorIdentifier`, `ProcessorNameString`, `Identifier`, `Update Revision`)
+  - CPUID intrinsics (`__cpuid`, `__cpuidex`): vendor string, brand string, family/model/stepping, feature flags (leaves 1, 7, 0x80000001)
+  - `GetNativeSystemInfo` / `GetActiveProcessorCount`: architecture, logical core count
+  - `GetLogicalProcessorInformationEx`: physical core count
+- **Fields**: Vendor (Intel/AMD/ARM/unknown), brand string, architecture (x86/x64/arm/arm64), logical/physical cores, family/model/stepping, display family/model, microcode revision, CPUID feature flags (SSE3, AVX, AVX2, AVX-512, AES, RDRAND, etc.), AMD extended features (3DNow, XOP, FMA4, etc.)
+- **Confidence**: High for vendor/brand/architecture/cores; medium for family/model/stepping (CPUID); feature flags directly from CPUID.
 
 ### GPU/iGPU Detection Details
 - **Source**: DXGI 1.4 (`IDXGIFactory1::EnumAdapters1` → `IDXGIAdapter1::GetDesc1`).
-- **Fields**: `VendorId`, `DeviceId`, `Description`, `DedicatedVideoMemory`, `SharedSystemMemory`, `Flags` (software adapter).
+- **Fields**: `VendorId`, `DeviceId`, `SubSysId`, `Revision`, `Description`, `DedicatedVideoMemory`, `SharedSystemMemory`, `AdapterLuid`, `Flags` (software/remote adapter).
 - **Vendor classification** (PCI IDs):
   - `0x10DE` → NVIDIA
   - `0x1002`, `0x1022` → AMD
@@ -33,15 +38,34 @@ This document tracks which hardware components and metrics AutoOC can **observe*
   - `0x1414` → Microsoft (software)
   - `0x0000` → unknown
   - other → `other`
-- **Kind heuristic**:
-  - Software adapter → `unknown`
-  - Dedicated ≥ 1 GiB → `discrete`
-  - Dedicated = 0, Shared > 0 → `integrated`
-  - Else → `unknown`
+- **Classification** (`GpuClass`):
+  - `DXGI_ADAPTER_FLAG_SOFTWARE` → `software_adapter` (e.g., Microsoft Basic Render Driver)
+  - `DXGI_ADAPTER_FLAG_REMOTE` → `virtual_adapter`
+  - Dedicated ≥ 1 GiB → `discrete_gpu`
+  - Dedicated = 0, Shared > 0 → `integrated_gpu`
+  - Else → `unknown_gpu` (never guessed)
+- **Driver matching**: SetupAPI (`GUID_DEVCLASS_DISPLAY`) → hardware/compatible IDs matching `VEN_XXXX&DEV_XXXX`.
+- **Confidence**: High for vendor/device IDs and memory; classification uses flags first, then memory heuristic; driver version/date/provider from SetupAPI when matched.
 
 ### RAM Detection Details
-- **Source**: `GlobalMemoryStatusEx`.
-- **Fields**: `ullTotalPhys`, `ullAvailPhys`.
+- **Sources**:
+  - `GlobalMemoryStatusEx`: total/available physical memory
+  - SMBIOS Type 16/17 (`GetSystemFirmwareTable`): per-module details (size, speed, type, manufacturer, part number, voltage, rank, width)
+- **Fields**: Total/available bytes, module list (size, configured speed, type DDR3/DDR4/DDR5/LPDDR, type detail, manufacturer, part number, serial, asset tag, bank/device locator, voltage, rank, width), memory array (location, use, ECC, max capacity, slot count).
+- **Confidence**: High for total/available; medium for module details (depends on SMBIOS completeness); frequency only from SMBIOS (not runtime).
+
+### Motherboard/BIOS Detection Details
+- **Source**: SMBIOS via `GetSystemFirmwareTable` (`RSMB`/`SMBI` signatures).
+- **Parsed structures**: Type 0 (BIOS), Type 1 (System), Type 2 (Baseboard), Type 3 (Chassis).
+- **Fields**: BIOS vendor/version/date/ROM size/characteristics; Baseboard manufacturer/product/version/serial/asset tag/location/chassis handle/board type; Chassis manufacturer/type/version/serial/asset tag/boot/power/thermal/security state; System manufacturer/product/version/serial/UUID/SKU/family.
+- **Privacy**: Serial numbers and UUIDs are redacted in output.
+- **Confidence**: Medium (depends on SMBIOS table completeness; many OEMs leave fields as "To Be Filled By O.E.M.").
+
+### Graphics Driver Detection Details
+- **Source**: SetupAPI (`SetupDiGetClassDevsEx`, `SetupDiEnumDeviceInfo`, `SetupDiGetDeviceRegistryProperty`).
+- **Fields**: Device instance ID, driver version/date/provider, INF name/section, device description, manufacturer, device class/GUID, hardware IDs, compatible IDs, location info.
+- **Matching**: GPU ↔ driver via PCI `VEN_XXXX&DEV_XXXX` in hardware/compatible IDs.
+- **Confidence**: High when matched; `not_available` when no match (e.g., software adapters).
 
 ---
 

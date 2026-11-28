@@ -114,6 +114,24 @@ result.push_back(std::make_unique<GpuTemperatureSensor>());
 6. **Add unit tests** for classification + description.
 7. **Add integration test** for live detection.
 
+### Stage 1 Detection Patterns (Windows)
+
+| Component | Primary API | Fallback / Enrichment |
+|-----------|-------------|----------------------|
+| CPU | Registry + CPUID intrinsics | `GetNativeSystemInfo`, `GetLogicalProcessorInformationEx` |
+| GPU | DXGI `IDXGIFactory1::EnumAdapters1` | SetupAPI for driver info |
+| RAM | `GlobalMemoryStatusEx` | SMBIOS Type 16/17 via `GetSystemFirmwareTable` |
+| Motherboard/BIOS | SMBIOS via `GetSystemFirmwareTable` | — |
+| Graphics Drivers | SetupAPI (`GUID_DEVCLASS_DISPLAY`) | Matched to GPU via PCI VEN/DEV |
+
+**Key principles**:
+- Never fabricate values — use `std::optional` / empty vectors + `notes`.
+- Track data source in `info_source` / `id_source` fields.
+- Use identification states (`identified`, `partially_identified`, `not_available`, `unsupported`, `error`).
+- Classification helpers are pure functions for unit testing.
+- Software adapters (Microsoft Basic Render Driver) detected via `DXGI_ADAPTER_FLAG_SOFTWARE`.
+- Remote/virtual adapters detected via `DXGI_ADAPTER_FLAG_REMOTE`.
+
 ---
 
 ## Adding a New Capability
