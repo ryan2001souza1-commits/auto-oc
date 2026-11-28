@@ -1,0 +1,153 @@
+name: AutoOC CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+env:
+  BUILD_TYPE_DEBUG: Debug
+  BUILD_TYPE_RELEASE: Release
+
+jobs:
+  build-and-test:
+    name: Build & Test (${{ matrix.config.name }})
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - name: "MSVC x64 Debug"
+            preset: msvc-x64-debug
+            build_preset: build-debug
+            test_preset: test-debug
+          - name: "MSVC x64 Release"
+            preset: msvc-x64-release
+            build_preset: build-release
+            test_preset: test-release
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup MSVC
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Configure CMake
+        run: cmake --preset ${{ matrix.config.preset }}
+        shell: pwsh
+
+      - name: Build
+        run: cmake --build --preset ${{ matrix.config.build_preset }}
+        shell: pwsh
+
+      - name: Run Tests
+        run: ctest --preset ${{ matrix.config.test_preset }} --output-on-failure
+        shell: pwsh
+
+      - name: Upload Debug Artifacts (Debug only)
+        if: matrix.config.preset == 'msvc-x64-debug'
+        uses: actions/upload-artifact@v4
+        with:
+          name: autooc-debug-binaries
+          path: |
+            build/msvc-x64-debug/Debug/autooc.exe
+            build/msvc-x64-debug/Debug/autooc_core.lib
+            build/msvc-x64-debug/Debug/autooc_unit_tests.exe
+            build/msvc-x64-debug/Debug/autooc_integration_tests.exe
+          retention-days: 7
+
+      - name: Upload Release Artifacts (Release only)
+        if: matrix.config.preset == 'msvc-x64-release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: autooc-release-binaries
+          path: |
+            build/msvc-x64-release/Release/autooc.exe
+            build/msvc-x64-release/Release/autooc_core.lib
+          retention-days: 7
+
+  static-analysis:
+    name: Static Analysis (Release)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    needs: build-and-test
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSVC
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Configure CMake (Release with /analyze)
+        run: |
+          cmake --preset msvc-x64-release
+          # Enable MSVC static analysis on the core library
+          cmake -DCMAKE_CXX_FLAGS_RELEASE="/analyze /W4" -B build/msvc-x64-release-analyze -S .
+        shell: pwsh
+
+      - name: Build with Static Analysis
+        run: cmake --build build/msvc-x64-release-analyze --config Release
+        shell: pwsh
+        continue-on-error: true  # Analysis warnings don't fail the build
+
+  check-formatting:
+    name: Check Formatting
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install clang-format
+        run: choco install llvm --version 18.1.8 -y
+        shell: pwsh
+
+      - name: Check formatting
+        run: |
+          $files = Get-ChildItem -Recurse -Include *.hpp,*.cpp,*.h,*.c -Path include,src,tests | Where-Object { $_.FullName -notmatch 'generated' }
+          $hasChanges = $false
+          foreach ($file in $files) {
+              $formatted = clang-format -style=file -dry-run -Werror $file.FullName 2>&1
+              if ($LASTEXITCODE -ne 0) {
+                  Write-Warning "Formatting issue in $($file.FullName)"
+                  $hasChanges = $true
+              }
+          }
+          if ($hasChanges) {
+              Write-Error "Code formatting check failed. Run clang-format locally."
+              exit 1
+          }
+        shell: pwsh
+
+  docs-check:
+    name: Documentation Check
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify docs exist
+        run: |
+          $required = @(
+            "docs/architecture.md",
+            "docs/hardware-support.md",
+            "docs/safety-model.md",
+            "docs/development.md"
+          )
+          foreach ($doc in $required) {
+              if (-not (Test-Path $doc)) {
+                  Write-Error "Missing documentation: $doc"
+                  exit 1
+              }
+              $content = Get-Content $doc -Raw
+              if ($content.Trim().Length -lt 100) {
+                  Write-Warning "Documentation seems minimal: $doc"
+              }
+          }
+          Write-Host "All documentation files present."
+        shell: pwsh

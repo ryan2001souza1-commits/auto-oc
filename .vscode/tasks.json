@@ -1,0 +1,64 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "cmake: configure-debug",
+      "type": "shell",
+      "command": "cmake --preset msvc-x64-debug",
+      "group": "build",
+      "problemMatcher": [],
+      "detail": "Configure CMake for MSVC x64 Debug"
+    },
+    {
+      "label": "cmake: configure-release",
+      "type": "shell",
+      "command": "cmake --preset msvc-x64-release",
+      "group": "build",
+      "problemMatcher": [],
+      "detail": "Configure CMake for MSVC x64 Release"
+    },
+    {
+      "label": "cmake: build-debug",
+      "type": "shell",
+      "command": "cmake --build --preset build-debug",
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": ["$msCompile"],
+      "detail": "Build Debug configuration"
+    },
+    {
+      "label": "cmake: build-release",
+      "type": "shell",
+      "command": "cmake --build --preset build-release",
+      "group": "build",
+      "problemMatcher": ["$msCompile"],
+      "detail": "Build Release configuration"
+    },
+    {
+      "label": "cmake: test-debug",
+      "type": "shell",
+      "command": "ctest --preset test-debug --output-on-failure",
+      "group": "test",
+      "problemMatcher": [],
+      "detail": "Run tests in Debug configuration"
+    },
+    {
+      "label": "cmake: test-release",
+      "type": "shell",
+      "command": "ctest --preset test-release --output-on-failure",
+      "group": "test",
+      "problemMatcher": [],
+      "detail": "Run tests in Release configuration"
+    },
+    {
+      "label": "cmake: clean",
+      "type": "shell",
+      "command": "cmake --build --preset build-debug --target clean",
+      "group": "build",
+      "problemMatcher": [],
+      "detail": "Clean Debug build"
+    }
+  ]
+}

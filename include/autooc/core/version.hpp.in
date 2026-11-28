@@ -1,0 +1,20 @@
+// AutoOC — version header template.
+// Configured by CMake into <build>/generated/autooc/core/version.hpp.
+// Do not edit the generated file: edit this template (or project(VERSION ...)).
+#pragma once
+
+#include <string_view>
+
+namespace autooc::core {
+
+inline constexpr int version_major = @AUTOOC_VERSION_MAJOR@;
+inline constexpr int version_minor = @AUTOOC_VERSION_MINOR@;
+inline constexpr int version_patch = @AUTOOC_VERSION_PATCH@;
+
+/// Full version as "major.minor.patch".
+inline constexpr std::string_view version_string = "@AUTOOC_VERSION@";
+
+/// Short product name used by banners and logs.
+inline constexpr std::string_view product_name = "AutoOC";
+
+}  // namespace autooc::core

@@ -1,0 +1,14 @@
+{
+  "cmake.configureSettings": {
+    "AUTOOC_BUILD_TESTS": "ON",
+    "AUTOOC_WARNINGS_AS_ERRORS": "ON"
+  },
+  "cmake.buildBeforeRun": true,
+  "cmake.buildDirectory": "${workspaceFolder}/build/${presetName}",
+  "C_Cpp.default.cppStandard": "c++20",
+  "C_Cpp.default.configurationProvider": "ms-vscode.cmake-tools",
+  "files.encoding": "utf8",
+  "editor.formatOnSave": true,
+  "editor.tabSize": 4,
+  "editor.insertSpaces": true
+}
