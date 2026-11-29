@@ -92,7 +92,16 @@ add_library(autooc_core STATIC
     # monitoring
     include/autooc/monitoring/sensor.hpp
     include/autooc/monitoring/monitor.hpp
+    include/autooc/monitoring/engine.hpp
+    include/autooc/monitoring/history.hpp
+    include/autooc/monitoring/cpu_usage.hpp
+    include/autooc/monitoring/provider.hpp
+    include/autooc/monitoring/gpu_provider.hpp
     src/monitoring/monitor.cpp
+    src/monitoring/engine.cpp
+    src/monitoring/history.cpp
+    src/monitoring/cpu_usage.cpp
+    src/monitoring/provider_registry.cpp
 
     # safety
     include/autooc/safety/capability.hpp
@@ -120,9 +129,21 @@ if(WIN32)
     target_sources(autooc_core PRIVATE
         src/platform/windows/hardware_windows.cpp
         src/platform/windows/monitoring_windows.cpp
+        src/platform/windows/cpu_provider.cpp
+        src/platform/windows/memory_provider.cpp
+        src/platform/windows/gpu_performance_provider.cpp
+        src/platform/windows/nvidia_provider.cpp
+        src/platform/windows/amd_provider.cpp
+        src/platform/windows/intel_provider.cpp
+        src/platform/windows/unsupported_provider.cpp
     )
     # System libraries only (shipped with the Windows SDK).
-    target_link_libraries(autooc_core PUBLIC dxgi advapi32 powrprof setupapi)
+    #   dxgi      -> adapter enumeration (hardware detection)
+    #   advapi32  -> registry / security
+    #   powrprof  -> CallNtPowerInformation (CPU frequency)
+    #   pdh       -> Windows performance counters (GPU engine / memory)
+    #   setupapi  -> driver enumeration
+    target_link_libraries(autooc_core PUBLIC dxgi advapi32 powrprof setupapi pdh)
 else()
     target_sources(autooc_core PRIVATE
         src/platform/stub/hardware_stub.cpp

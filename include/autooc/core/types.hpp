@@ -14,11 +14,18 @@
 namespace autooc::core {
 
 /// Result quality of a value obtained from a hardware source.
+///
+/// The five non-valid states are the ones required by the monitoring
+/// contract: a value is reported **only** when the state is `available`
+/// (a.k.a. VALID). Every other state carries an explanatory note and no
+/// value at all.
 enum class Availability {
-    available,     ///< The source produced a real value.
-    unavailable,   ///< The source exists but has no data right now.
-    unsupported,   ///< No supported API exists (or the platform is unknown).
-    error,         ///< The source exists but the query failed.
+    available,          ///< VALID — the source produced a real value.
+    unavailable,        ///< UNAVAILABLE — the source exists but has no data right now.
+    unsupported,        ///< UNSUPPORTED — no supported API exists (or the platform is unknown).
+    permission_denied,  ///< PERMISSION_DENIED — the query was rejected by the OS/driver.
+    stale,              ///< STALE — the last known value is too old to be trusted.
+    error,              ///< ERROR — the source exists but the query failed.
 };
 
 /// Human readable name of an `Availability` value.

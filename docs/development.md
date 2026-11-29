@@ -134,6 +134,55 @@ result.push_back(std::make_unique<GpuTemperatureSensor>());
 
 ---
 
+## Adding a New Monitoring Sensor
+
+1. **Add `SensorKind`** in `include/autooc/monitoring/sensor.hpp` with unit in `unit_for()`.
+2. **Implement `ISensor`** in platform backend (e.g., `monitoring_windows.cpp`).
+3. **Add to `WindowsMonitor::sensors()`** or create a new provider.
+4. **Update `unit_for()`** and `to_string()` for the new kind.
+5. **Add unit test** in `tests/unit/test_monitoring.cpp` (use `FixedSensor` test double).
+6. **Add integration test** in `tests/integration/test_monitoring_live.cpp` (assert fail-safe contract).
+
+## Adding a New GPU Monitoring Provider
+
+1. **Implement `IGpuMonitoringProvider`** in `src/platform/windows/<vendor>_provider.cpp`.
+3. **Dynamic loading**: Use `LoadLibrary`/`GetProcAddress` for vendor DLLs; handle missing DLL gracefully.
+4. **Create `NvmlContext`**-like struct to pass function pointers to sensors.
+5. **Implement sensors** as classes taking the context struct.
+6. **Match GPU to device** via PCI device ID from DXGI detection.
+7. **Register provider** via `GpuProviderRegistry::instance().register_provider()` in a `register_<vendor>_provider()` function.
+8. **Call registration** from `create_default_monitor()` or engine startup.
+9. **Handle missing DLL**: `is_available()` returns `false`, sensors return `unsupported` with reason.
+
+### Stage 1 Monitoring Patterns (Windows)
+
+| Component | Primary API | Fallback / Enrichment |
+|-----------|-------------|----------------------|
+| CPU Frequency | `CallNtPowerInformation` | — |
+| CPU Utilization | `GetSystemTimes` (delta) | — |
+| RAM Usage (physical) | `GlobalMemoryStatusEx` | — |
+| System Commit (total/limit/available) | `GetPerformanceInfo` (PSAPI) | — |
+| Process Virtual Address Space | `GlobalMemoryStatusEx` (ullTotalVirtual/ullAvailVirtual) | — |
+| NVIDIA GPU | NVML (`nvml.dll` dynamic) | — |
+| AMD GPU | ADLX (dynamic) | — |
+| Intel GPU | Level Zero Sysman (dynamic) | — |
+
+**Note on memory metrics:**
+- `GlobalMemoryStatusEx::ullTotalPhys` / `ullAvailPhys` → physical RAM total/available (system-wide)
+- `GlobalMemoryStatusEx::ullTotalPageFile` / `ullAvailPageFile` → **not used directly**; these are the system commit limit/available but `GetPerformanceInfo` provides more accurate page-based values
+- `GlobalMemoryStatusEx::ullTotalVirtual` / `ullAvailVirtual` → user-mode virtual address space of **this process** (not system-wide!); exposed as "Process virtual address space total/available/used"
+- `GetPerformanceInfo::CommitTotal` / `CommitLimit` → system-wide committed virtual memory and commit limit (physical RAM + page file); exposed as "System commit total/limit/available/utilization"
+
+**Key principles**:
+- Never fabricate values — use `Availability` states + explanatory `note`.
+- Track data source in `source` field of `SensorReading`.
+- Use identification states (`available`, `unavailable`, `unsupported`, `error`).
+- Sensor classes are pure functions for unit testing (test with `FixedSensor`).
+- Dynamic loading: `LoadLibrary`/`GetProcAddress`; check function pointers before use.
+- Software adapters (Microsoft Basic Render Driver) have no monitoring sensors.
+
+---
+
 ## Adding a New Capability
 
 1. **Add enum value** to `Capability` in `include/autooc/safety/capability.hpp`.

@@ -10,6 +10,10 @@ const char* to_string(const Availability availability) noexcept {
             return "unavailable";
         case Availability::unsupported:
             return "unsupported";
+        case Availability::permission_denied:
+            return "permission_denied";
+        case Availability::stale:
+            return "stale";
         case Availability::error:
             return "error";
     }

@@ -21,6 +21,7 @@ autooc_add_test_executable(autooc_unit_tests
     unit/test_core.cpp
     unit/test_hardware.cpp
     unit/test_monitoring.cpp
+    unit/test_memory.cpp
     unit/test_safety.cpp
     unit/test_benchmark.cpp
 )

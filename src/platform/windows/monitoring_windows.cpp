@@ -1,118 +1,99 @@
 // AutoOC — Windows monitoring backend (read-only).
 //
-// Only the CPU frequency sensor is wired to a real API in this stage:
-// CallNtPowerInformation(ProcessorInformation) — a read-only query.
-// Temperature, utilization and power have no supported read-only source
-// wired yet, so they are exposed as explicitly `unsupported` sensors
-// instead of reporting invented numbers (fail-safe).
+// The backend assembles the sensor set from the monitoring providers:
+//   * windows-cpu              -> utilization, per-processor utilization, frequency
+//   * windows-memory           -> RAM and virtual memory figures
+//   * nvidia                   -> NVML (dynamically loaded)
+//   * amd                      -> ADLX (optional dependency)
+//   * intel                    -> Level Zero Sysman (optional dependency)
+//   * windows-gpu-performance  -> Windows performance counters (any vendor)
+//   * unsupported              -> explicit gaps with a reason
+//
+// Provider priority: a real sensor always wins over a placeholder that
+// only says "unsupported", and the first provider that offers a real
+// sensor for an identifier keeps it (vendor libraries before the generic
+// Windows counters).
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
-#include <powerbase.h>
 
-#include <cstdint>
 #include <memory>
 #include <string>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
+#include "autooc/hardware/detector.hpp"
+#include "autooc/hardware/inventory.hpp"
 #include "autooc/monitoring/monitor.hpp"
+#include "autooc/monitoring/provider.hpp"
+#include "autooc/monitoring/sensor.hpp"
+#include "windows_providers.hpp"
 
 namespace autooc::monitoring {
 namespace {
 
-// Documented by Microsoft ("PROCESSOR_POWER_INFORMATION structure"), but
-// not shipped in the public SDK headers: declare the stable layout here.
-struct ProcessorPowerInformation {
-    ULONG number;
-    ULONG max_mhz;
-    ULONG current_mhz;
-    ULONG mhz_limit;
-    ULONG max_idle_state;
-    ULONG current_idle_state;
-};
+/// Removes duplicated sensor identifiers.
+///
+/// A placeholder (a sensor that only reports "unsupported") is replaced by
+/// a real sensor with the same identifier; a real sensor is never replaced.
+std::vector<std::unique_ptr<ISensor>> deduplicate_sensors(
+    std::vector<std::unique_ptr<ISensor>> sensors) {
+    std::unordered_map<std::string, std::size_t> index_by_id;
+    std::vector<std::unique_ptr<ISensor>> result;
+    result.reserve(sensors.size());
 
-std::string to_hex(const long value) {
-    constexpr char kHex[] = "0123456789ABCDEF";
-    const auto bits = static_cast<std::uint32_t>(value);
-    std::string out = "0x";
-    for (int shift = 28; shift >= 0; shift -= 4) {
-        out.push_back(kHex[(bits >> static_cast<unsigned>(shift)) & 0xFu]);
+    for (auto& sensor : sensors) {
+        if (!sensor) {
+            continue;
+        }
+        const std::string id = sensor->sensor_id();
+        const auto it = index_by_id.find(id);
+        if (it == index_by_id.end()) {
+            index_by_id[id] = result.size();
+            result.push_back(std::move(sensor));
+            continue;
+        }
+        if (result[it->second]->is_placeholder() && !sensor->is_placeholder()) {
+            result[it->second] = std::move(sensor);
+        }
     }
-    return out;
-}
-
-/// Mean current frequency across logical processors, in MHz.
-class CpuFrequencySensor final : public ISensor {
-public:
-    [[nodiscard]] SensorKind kind() const noexcept override { return SensorKind::frequency; }
-
-    [[nodiscard]] std::string label() const override { return "CPU frequency (mean)"; }
-
-    [[nodiscard]] SensorReading read() const override {
-        SYSTEM_INFO system_info{};
-        GetNativeSystemInfo(&system_info);
-        const DWORD processors = system_info.dwNumberOfProcessors;
-        if (processors == 0 || processors > 1024) {
-            return SensorReading::make_unavailable(
-                kind(), label(), core::Availability::error,
-                "logical processor count could not be determined (" + std::to_string(processors) + ")");
-        }
-
-        std::vector<ProcessorPowerInformation> info(processors);
-        const auto status = CallNtPowerInformation(
-            ProcessorInformation, nullptr, 0, info.data(),
-            static_cast<ULONG>(info.size() * sizeof(ProcessorPowerInformation)));
-        if (status != 0) {
-            return SensorReading::make_unavailable(
-                kind(), label(), core::Availability::error,
-                "CallNtPowerInformation failed with status " + to_hex(static_cast<long>(status)));
-        }
-
-        std::uint64_t total_mhz = 0;
-        std::uint32_t reported = 0;
-        for (const ProcessorPowerInformation& entry : info) {
-            if (entry.current_mhz > 0) {
-                total_mhz += entry.current_mhz;
-                ++reported;
-            }
-        }
-        if (reported == 0) {
-            return SensorReading::make_unavailable(
-                kind(), label(), core::Availability::unavailable,
-                "platform reported 0 MHz for every logical processor; no value published");
-        }
-
-        const double mean_mhz = static_cast<double>(total_mhz) / static_cast<double>(reported);
-        return SensorReading::make_available(kind(), label(), mean_mhz);
-    }
-};
-
-std::unique_ptr<ISensor> make_unsupported(const SensorKind kind, const char* label, const char* note) {
-    return create_unavailable_sensor(kind, label, note);
+    return result;
 }
 
 class WindowsMonitor final : public IMonitor {
 public:
+    WindowsMonitor() {
+        // One detection pass gives the providers the adapter list (PCI ids,
+        // LUID, dedicated/shared memory) they need to attribute sensors.
+        const std::unique_ptr<hardware::IHardwareDetector> detector =
+            hardware::create_hardware_detector();
+        if (detector) {
+            inventory_ = detector->detect();
+        }
+
+        // Registration order = priority order.
+        registry_.register_provider(create_nvidia_provider());
+        registry_.register_provider(create_amd_provider());
+        registry_.register_provider(create_intel_provider());
+        registry_.register_provider(create_windows_cpu_provider());
+        registry_.register_provider(create_windows_memory_provider());
+        registry_.register_provider(create_windows_gpu_performance_provider());
+        registry_.register_provider(create_unsupported_provider());
+    }
+
     [[nodiscard]] std::string backend_name() const override { return "windows"; }
 
     [[nodiscard]] std::vector<std::unique_ptr<ISensor>> sensors() const override {
-        std::vector<std::unique_ptr<ISensor>> result;
-        result.reserve(4);
-        result.push_back(std::make_unique<CpuFrequencySensor>());
-        result.push_back(make_unsupported(
-            SensorKind::temperature, "CPU temperature",
-            "no supported read-only temperature source is wired on Windows in this build; "
-            "no value is reported instead of guessing"));
-        result.push_back(make_unsupported(
-            SensorKind::utilization, "CPU utilization",
-            "no supported read-only utilization source is wired on Windows in this build; "
-            "no value is reported instead of guessing"));
-        result.push_back(make_unsupported(
-            SensorKind::power, "CPU power",
-            "no supported read-only power source is wired on Windows in this build; "
-            "no value is reported instead of guessing"));
-        return result;
+        return deduplicate_sensors(registry_.create_all_sensors(inventory_));
     }
+
+    [[nodiscard]] const hardware::HardwareInventory& inventory() const noexcept { return inventory_; }
+    [[nodiscard]] const ProviderRegistry& registry() const noexcept { return registry_; }
+
+private:
+    hardware::HardwareInventory inventory_{};
+    ProviderRegistry registry_{};
 };
 
 }  // namespace

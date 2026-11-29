@@ -87,11 +87,24 @@ reading.note  == "explanation of why no value is reported"
 reading.unit  == unit_for(kind)  // still present for UI consistency
 ```
 
+**Stage 1 Extended Fields**:
+- `component_id`: Identifies the hardware component (e.g., "cpu:0", "gpu:0", "ram").
+- `sensor_id`: Unique sensor identifier (e.g., "cpu:0:utilization", "gpu:0:temperature").
+- `source`: Human-readable data source (e.g., "GetSystemTimes", "NVML", "ADLX", "SMBIOS").
+- `timestamp`: `std::chrono::system_clock::time_point` of the reading.
+
 **Examples from Windows backend**:
-- CPU frequency → `available`, value in MHz, unit "MHz".
+- CPU frequency → `available`, value in MHz, unit "MHz", source "CallNtPowerInformation".
+- CPU utilization (first sample) → `unavailable`, note: *"first sample collected; need two samples for delta calculation"*.
 - CPU temperature → `unsupported`, note: *"no supported read-only temperature source is wired on Windows in this build; no value is reported instead of guessing"*.
-- CPU utilization → `unsupported`, note: *"no supported read-only utilization source..."*
-- CPU power → `unsupported`, note: *"no supported read-only power source..."*
+- NVIDIA GPU temperature (NVML) → `available` if NVML DLL present, else `unsupported` with reason.
+
+**Monitoring Engine Safety**:
+- Background collection via `std::jthread` with `std::stop_token` for cooperative cancellation.
+- Ring-buffer history per sensor (configurable size) — no unbounded memory growth.
+- Thread-safe access via `std::shared_mutex` — concurrent reads during collection.
+- Observer callback executed from collector thread — must be non-blocking.
+- Graceful shutdown: `stop()` requests cancellation, joins thread.
 
 ---
 

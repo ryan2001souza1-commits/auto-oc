@@ -46,7 +46,7 @@ AUTOOC_TEST(integration, every_reading_respects_the_fail_safe_contract) {
         if (reading.is_available()) {
             AUTOOC_CHECK(reading.value.has_value());
             AUTOOC_CHECK(reading.availability == autooc::core::Availability::available);
-            AUTOOC_CHECK(reading.note.empty());
+            // Available readings may have optional notes for extra context (e.g., memory details)
         } else {
             AUTOOC_CHECK(!reading.value.has_value());
             AUTOOC_CHECK(!reading.note.empty());  // always explain the gap

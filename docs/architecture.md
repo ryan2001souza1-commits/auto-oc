@@ -51,10 +51,13 @@ AutoOC is a desktop application for hardware detection, monitoring, benchmarking
 - **Platform backend**: Windows (registry + CPUID + DXGI + `GlobalMemoryStatusEx` + SMBIOS via `GetSystemFirmwareTable` + SetupAPI), stub (reports `unsupported`).
 
 ### `monitoring`
-- **Sensor model**: `SensorKind` (temperature, frequency, utilization, power).
+- **Sensor model**: `SensorKind` (temperature, frequency, utilization, power, memory_usage, fan_speed, voltage).
 - **Fail-safe contract**: A reading carries `Availability`; `available` ⇔ `value` engaged; otherwise `note` explains the gap.
+- **Enhanced reading**: Each `SensorReading` includes `component_id`, `sensor_id`, `source`, and `timestamp`.
+- **Monitoring engine**: `MonitoringEngine` manages periodic background collection via `std::jthread`, configurable interval (100ms–60s), ring-buffer history per sensor, thread-safe access, and observer callbacks.
+- **Provider architecture**: `IGpuMonitoringProvider` interface with dynamic-loading implementations for NVIDIA (NVML), AMD (ADLX), Intel (Level Zero Sysman). Auto-discovery via `GpuProviderRegistry`.
 - **Interface**: `IMonitor` → vector of `ISensor` → `read_all()`.
-- **Platform backend**: Windows (CPU frequency via `CallNtPowerInformation`), stub.
+- **Platform backend**: Windows (CPU frequency/utilization via `CallNtPowerInformation`/`GetSystemTimes`, RAM via `GlobalMemoryStatusEx`, GPU via vendor libraries), stub.
 
 ### `safety`
 - **Capability taxonomy**: 9 capabilities (4 read-only, 5 hardware-modifying).
@@ -72,13 +75,16 @@ AutoOC is a desktop application for hardware detection, monitoring, benchmarking
 
 ---
 
-## Data Flow (Stage 0)
+## Data Flow (Stage 1)
 
 1. **App** creates `IHardwareDetector` → `detect()` → `HardwareInventory`.
-2. **App** creates `IMonitor` → `sensors()` → `read_all()` → vector of `SensorReading`.
-3. **App** builds `SupportEvidence` from detection + monitoring results.
-4. **App** constructs `CapabilityValidator(evidence)` → `report()` → capability status list.
-5. **App** prints formatted report.
+2. **App** creates `MonitoringEngine` with config → `start()` → background thread begins periodic collection.
+3. **Engine** calls `IMonitor::sensors()` once at startup, caches sensors, and reuses them.
+4. **Collector thread** wakes at configured interval → `collect_once()` → reads all cached sensors → stores in per-sensor ring buffers → invokes optional callback.
+5. **App** reads current snapshot via `engine->read_all()` or history via `engine->get_history(sensor_id)`.
+6. **App** builds `SupportEvidence` from detection + monitoring results.
+7. **App** constructs `CapabilityValidator(evidence)` → `report()` → capability status list.
+8. **App** prints formatted report or enters monitoring loop (`--monitor` CLI).
 
 ---
 
@@ -91,6 +97,8 @@ AutoOC is a desktop application for hardware detection, monitoring, benchmarking
 | New capability | Add to `Capability`, update `modifies_hardware()`, `inherent_level()`, `all_capabilities()` |
 | New platform | Add `src/platform/<os>/`, update `CMakeLists.txt` backend selection |
 | Linux support | Implement `hardware_linux.cpp`, `monitoring_linux.cpp` (sysfs, hwmon, libdrm, etc.) |
+| New GPU vendor | Implement `IGpuMonitoringProvider`, register via `GpuProviderRegistry` |
+| New monitoring config | Extend `EngineConfig`, update `MonitoringEngine` |
 
 ---
 

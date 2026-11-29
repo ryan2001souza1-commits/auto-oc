@@ -8,16 +8,21 @@ This document tracks which hardware components and metrics AutoOC can **observe*
 
 ## Platform: Windows 10 / 11 (MSVC x64)
 
-| Component | Detection | Temperature | Frequency | Utilization | Power |
-|-----------|-----------|-------------|-----------|-------------|-------|
-| **CPU**   | ✅ Registry + `GetNativeSystemInfo` + CPUID | ❌ `unsupported` | ✅ `CallNtPowerInformation` (mean across logical CPUs) | ❌ `unsupported` | ❌ `unsupported` |
-| **dGPU**  | ✅ DXGI `EnumAdapters1` + SetupAPI | ❌ `unsupported` | ❌ `unsupported` | ❌ `unsupported` | ❌ `unsupported` |
-| **iGPU**  | ✅ DXGI (classified via flags + memory heuristic) | ❌ `unsupported` | ❌ `unsupported` | ❌ `unsupported` | ❌ `unsupported` |
-| **RAM**   | ✅ `GlobalMemoryStatusEx` + SMBIOS | — | — | — | — |
-| **Motherboard/BIOS** | ✅ SMBIOS (`GetSystemFirmwareTable`) | — | — | — | — |
-| **Graphics Drivers** | ✅ SetupAPI | — | — | — | — |
+| Component | Detection | Temperature | Frequency | Utilization | Power | Memory Usage | Fan Speed |
+|-----------|-----------|-------------|-----------|-------------|-------|--------------|-----------|
+| **CPU**   | ✅ Registry + `GetNativeSystemInfo` + CPUID | ❌ `unsupported` | ✅ `CallNtPowerInformation` (mean) | ✅ `GetSystemTimes` (total) | ❌ `unsupported` | — | — |
+| **dGPU**  | ✅ DXGI `EnumAdapters1` + SetupAPI | 🟡 NVML (if available) | 🟡 NVML (if available) | 🟡 NVML (if available) | 🟡 NVML (if available) | 🟡 NVML (if available) | 🟡 NVML (if available) |
+| **iGPU**  | ✅ DXGI (classified via flags + memory) | 🟡 ADLX/Sysman (if available) | 🟡 ADLX/Sysman (if available) | 🟡 ADLX/Sysman (if available) | 🟡 ADLX/Sysman (if available) | 🟡 ADLX/Sysman (if available) | 🟡 ADLX/Sysman (if available) |
+| **RAM**   | ✅ `GlobalMemoryStatusEx` + SMBIOS | ❌ `unsupported` | — | — | — | ✅ `GlobalMemoryStatusEx` | — |
 
-**Legend**: ✅ = implemented and tested; ❌ = explicitly `unsupported` with explanatory note (fail-safe).
+**Legend**: ✅ = implemented and tested; 🟡 = optional (requires vendor DLL); ❌ = explicitly `unsupported` with explanatory note (fail-safe).
+
+### CPU Monitoring Details
+- **Frequency**: `CallNtPowerInformation(ProcessorInformation)` → mean across logical CPUs (MHz).
+- **Total Utilization**: `GetSystemTimes` delta (idle/kernel/user) → percentage. First sample returns `unavailable` (needs two samples).
+- **Per-core Utilization**: Not yet implemented (requires `QueryIdleProcessorCycleTime` or WMI).
+- **Temperature**: No supported read-only API on Windows without vendor libraries.
+- **Power**: No supported read-only API on Windows without vendor libraries (Intel RAPL via MSR not implemented).
 
 ### CPU Detection Details
 - **Sources**: 
@@ -47,12 +52,25 @@ This document tracks which hardware components and metrics AutoOC can **observe*
 - **Driver matching**: SetupAPI (`GUID_DEVCLASS_DISPLAY`) → hardware/compatible IDs matching `VEN_XXXX&DEV_XXXX`.
 - **Confidence**: High for vendor/device IDs and memory; classification uses flags first, then memory heuristic; driver version/date/provider from SetupAPI when matched.
 
+### GPU Monitoring Details
+- **NVIDIA (NVML)**: Dynamic loading of `nvml.dll`. Sensors: temperature (°C), GPU utilization (%), core/memory clocks (MHz), memory usage (%), power (W), fan speed (RPM). Gracefully unavailable if `nvml.dll` not found or GPU not supported.
+- **AMD (ADLX)**: Dynamic loading of ADLX. Sensors: temperature, utilization, clocks, memory, power, fan, voltage. Unavailable if ADLX not present.
+- **Intel (Level Zero Sysman)**: Dynamic loading of `ze_loader.dll` + Sysman. Sensors: temperature, frequency, utilization, power. Unavailable if Level Zero not present.
+- **Microsoft Basic Render Driver**: Classified as `software_adapter` — no monitoring sensors exposed.
+- **iGPU differentiation**: Shared memory tracked via `GlobalMemoryStatusEx` + DXGI shared memory; not confused with dedicated VRAM.
+- **Confidence**: High when vendor DLL present and GPU supported; `unsupported` with reason when DLL missing or GPU too old.
+
 ### RAM Detection Details
 - **Sources**:
   - `GlobalMemoryStatusEx`: total/available physical memory
   - SMBIOS Type 16/17 (`GetSystemFirmwareTable`): per-module details (size, speed, type, manufacturer, part number, voltage, rank, width)
 - **Fields**: Total/available bytes, module list (size, configured speed, type DDR3/DDR4/DDR5/LPDDR, type detail, manufacturer, part number, serial, asset tag, bank/device locator, voltage, rank, width), memory array (location, use, ECC, max capacity, slot count).
 - **Confidence**: High for total/available; medium for module details (depends on SMBIOS completeness); frequency only from SMBIOS (not runtime).
+
+### RAM Monitoring Details
+- **Usage**: `GlobalMemoryStatusEx` → total/available/used bytes and percentage.
+- **Update rate**: Configurable via `MonitoringEngine` interval (default 1s).
+- **Confidence**: High — `GlobalMemoryStatusEx` is a stable, documented Windows API.
 
 ### Motherboard/BIOS Detection Details
 - **Source**: SMBIOS via `GetSystemFirmwareTable` (`RSMB`/`SMBI` signatures).

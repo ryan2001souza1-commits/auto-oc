@@ -22,11 +22,21 @@ public:
 
     [[nodiscard]] std::vector<std::unique_ptr<ISensor>> sensors() const override {
         std::vector<std::unique_ptr<ISensor>> result;
-        result.reserve(4);
-        result.push_back(create_unavailable_sensor(SensorKind::temperature, "CPU temperature", kBackendNote));
-        result.push_back(create_unavailable_sensor(SensorKind::frequency, "CPU frequency", kBackendNote));
-        result.push_back(create_unavailable_sensor(SensorKind::utilization, "CPU utilization", kBackendNote));
-        result.push_back(create_unavailable_sensor(SensorKind::power, "CPU power", kBackendNote));
+        result.reserve(6);
+        result.push_back(create_unavailable_sensor(SensorKind::temperature, "cpu:0",
+                                                   "cpu:0:temperature", "CPU temperature",
+                                                   kBackendNote));
+        result.push_back(create_unavailable_sensor(SensorKind::frequency, "cpu:0", "cpu:0:frequency",
+                                                   "CPU frequency", kBackendNote));
+        result.push_back(create_unavailable_sensor(SensorKind::utilization, "cpu:0",
+                                                   "cpu:0:utilization", "CPU utilization",
+                                                   kBackendNote));
+        result.push_back(create_unavailable_sensor(SensorKind::power, "cpu:0", "cpu:0:power",
+                                                   "CPU power", kBackendNote));
+        result.push_back(create_unavailable_sensor(SensorKind::memory_usage, "ram", "ram:utilization",
+                                                   "RAM utilization", kBackendNote));
+        result.push_back(create_unavailable_sensor(SensorKind::memory_size, "ram", "ram:total",
+                                                   "RAM total", kBackendNote));
         return result;
     }
 };
